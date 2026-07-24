@@ -555,10 +555,100 @@ JA: 食材, レシピ, 料理, 調理, 煮る, 焼く, 炒める, 蒸す, 揚げ
 ### 9.3 Deduplication Strategy
 
 ```
-Normalize → SimHash 64-bit → Hamming distance ≤ 3 → Keep longest per cluster
+Normalize → Tokenize → SimHash 64-bit → Hamming distance ≤ 3 → Discard duplicate
 ```
 
-**Normalization** before hashing: lowercase, collapse whitespace, strip URLs/timestamps/boilerplate lines, remove markdown formatting for comparison only.
+SimHash is a locality-sensitive hash: similar documents produce similar hashes, so
+near-duplicates can be detected by comparing bit patterns rather than raw text.
+
+#### 9.3.1 Normalization
+
+Before fingerprinting, content is aggressively normalized so superficial differences
+don't affect the hash:
+
+```python
+normalized = re.sub(
+    r"https?://\S+|\d{4}[-/]\d{1,2}[-/]\d{1,2}|[`*_>#]",
+    " ",
+    content.lower(),
+)
+```
+
+| Pattern | Removes | Why |
+|---------|---------|-----|
+| `https?://\S+` | All URLs | Same article on different domains / CDN paths |
+| `\d{4}[-/]\d{1,2}[-/]\d{1,2}` | Date strings (2024-07-23, 2024/07/23) | Publish dates differ, body is identical |
+| `` [`*_>#] `` | Markdown formatting tokens | Extraction differences between trafilatura / html2text |
+
+After regex stripping, whitespace is collapsed to single spaces.
+
+#### 9.3.2 Tokenization
+
+```python
+tokens = re.findall(r"[\w぀-ヿ㐀-鿿]{2,}", normalized)
+```
+
+Tokens are **2+ character sequences** drawn from:
+- `\w` — ASCII word characters (ingredient, recipe, sauté, …)
+- `぀-ヿ` — Japanese Hiragana + Katakana (レシピ, 調理, …)
+- `㐀-鿿` — CJK Unified Ideographs (食材, 烹饪, 炒, …)
+
+The `{2,}` minimum avoids noise from single-character punctuation and CJK particles.
+
+#### 9.3.3 Weighted 64-bit Fingerprint
+
+Each token is hashed with **BLAKE2b** (8-byte digest) to produce a 64-bit vector. The
+fingerprint is constructed by **bit-wise weighted voting** across all tokens:
+
+```
+weights = [0] * 64
+for each token:
+    value = BLAKE2b(token, 8 bytes) → int
+    for bit in 0..63:
+        if value has bit set:   weights[bit] += 1
+        else:                   weights[bit] -= 1
+
+fingerprint = sum(1 << bit for each bit where weights[bit] >= 0)
+```
+
+A token that overwhelmingly appears across similar documents "votes" consistently for
+the same bit direction. Noise tokens (ads, random IDs) contribute weak or neutral votes
+that cancel out. The result is a stable 64-bit integer where structurally similar
+content lands on the same or very close bit patterns.
+
+#### 9.3.4 Hamming Distance Threshold
+
+```python
+def is_duplicate(self, content: str) -> bool:
+    fingerprint = self._fingerprint(content)
+    return any(
+        (fingerprint ^ existing).bit_count() <= 3
+        for existing in self._fingerprints
+    )
+```
+
+Two documents are considered near-duplicates when their 64-bit fingerprints differ in
+**≤ 3 bits** (Hamming distance ≤ 3). With a 64-bit space, this translates to
+roughly **95%+ content similarity**. The threshold is deliberately strict: false
+positives (killing a novel dish because it shares cooking verbs with another) are more
+expensive at corpus-building time than false negatives (letting a near-duplicate
+through).
+
+#### 9.3.5 What It Catches — and What It Doesn't
+
+| Scenario | Caught? | Reason |
+|----------|---------|--------|
+| Same recipe, different site (syndication) | ✅ Yes | URLs stripped; body text dominates the fingerprint |
+| Same article, different URL params (`?lang=en`) | ✅ Yes | URLs stripped before tokenization |
+| Different publish date, same body | ✅ Yes | Date patterns removed in normalization |
+| Page with extra ad/nav blocks | ✅ Yes | Core content tokens outweigh boilerplate noise |
+| Two different chicken stir-fry recipes | ❌ No | Ingredient lists and step descriptions diverge enough |
+| Same dish in different languages (en vs zh) | ❌ No | Token sets are disjoint; SimHash sees unrelated texts |
+| Short page (< 500 chars) | ❌ N/A | Already rejected by `MinLengthFilter` |
+
+SimHash is a **content-based** filter, not a semantic one. It won't recognize that
+"Kung Pao Chicken" and "宫保鸡丁" are the same dish — that cross-lingual entity
+resolution belongs to the Phase 2 model extraction layer.
 
 ---
 
