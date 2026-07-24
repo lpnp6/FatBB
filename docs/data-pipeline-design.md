@@ -402,7 +402,7 @@ pipeline = Pipeline(
     http=http,
     extractor=extractor,
     quality=quality,
-    output_dir=Path("data/markdown"),
+    output_dir=Path("data"),
 )
 
 stats = asyncio.run(pipeline.run())

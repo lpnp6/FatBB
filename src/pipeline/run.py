@@ -104,7 +104,7 @@ async def main(
 
 def configure_logging(output_dir: Path, log_file: Path | None) -> Path:
     """Send operational logs to both the console and a persistent file."""
-    path = log_file or output_dir.parent / "crawl.log"
+    path = log_file or output_dir / "crawl.log"
     path.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
@@ -119,7 +119,7 @@ def configure_logging(output_dir: Path, log_file: Path | None) -> Path:
 
 def cli() -> None:
     parser = argparse.ArgumentParser(description="Crawl food pages into clean Markdown.")
-    parser.add_argument("--output-dir", type=Path, default=Path("data/markdown"))
+    parser.add_argument("--output-dir", type=Path, default=Path("data"))
     parser.add_argument("--categories", type=Path, default=Path(__file__).parent / "seeds/wiki_categories.json")
     parser.add_argument(
         "--sitemap",
@@ -131,7 +131,7 @@ def cli() -> None:
     )
     parser.add_argument("--follow-links", action="store_true", help="Follow eligible same-site HTML links from sitemap pages.")
     parser.add_argument("--link-depth", type=int, default=2, help="Maximum HTML link hops from a sitemap URL (default: 2).")
-    parser.add_argument("--log-file", type=Path, help="Persistent operation-log path (default: OUTPUT_DIR parent/crawl.log).")
+    parser.add_argument("--log-file", type=Path, help="Persistent operation-log path (default: OUTPUT_DIR/crawl.log).")
     args = parser.parse_args()
     log_path = configure_logging(args.output_dir, args.log_file)
     logger.info("Operation log: %s", log_path)

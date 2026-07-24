@@ -12,21 +12,69 @@ The pipeline does not perform structured information extraction or model labelin
 
 ## Installation
 
-Install the project dependencies, then run the module from the repository root:
+Create a virtual environment and install dependencies:
+
+```bash
+# Bash / Git Bash
+python -m venv .venv
+source .venv/Scripts/activate
+```
+
+```powershell
+# PowerShell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+```cmd
+:: CMD
+python -m venv .venv
+.venv\Scripts\activate.bat
+```
+
+Then install the project dependencies and verify the CLI:
 
 ```bash
 pip install -r requirements.txt
 PYTHONPATH=src python -m pipeline.run --help
 ```
 
+> **`PYTHONPATH` on Windows:**
+> The commands below use `PYTHONPATH=src` (Bash / Git Bash syntax).
+>
+> **PowerShell:** replace `PYTHONPATH=src` with `$env:PYTHONPATH="src";`
+>
+> ```powershell
+> $env:PYTHONPATH="src"; python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --output-dir data
+> ```
+>
+> **CMD:** replace `PYTHONPATH=src` with `set PYTHONPATH=src &&`
+>
+> ```cmd
+> set PYTHONPATH=src && python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --output-dir data
+> ```
+>
+> **Bash / Git Bash** users can run the examples as-is.
+
 ## Basic usage
 
 ### Wikipedia category discovery
 
 ```bash
+# Bash / Git Bash
 PYTHONPATH=src python -m pipeline.run \
   --categories src/pipeline/seeds/wiki_categories.json \
-  --output-dir data/markdown
+  --output-dir data
+```
+
+```powershell
+# PowerShell
+$env:PYTHONPATH="src"; python -m pipeline.run --categories src/pipeline/seeds/wiki_categories.json --output-dir data
+```
+
+```cmd
+:: CMD
+set PYTHONPATH=src && python -m pipeline.run --categories src/pipeline/seeds/wiki_categories.json --output-dir data
 ```
 
 ### Sitemap discovery
@@ -35,9 +83,20 @@ Pass a text file containing one sitemap entry URL per line. Blank lines and line
 beginning with `#` are ignored.
 
 ```bash
+# Bash / Git Bash
 PYTHONPATH=src python -m pipeline.run \
   --sitemap src/pipeline/seeds/sitemaps.txt \
-  --output-dir data/markdown
+  --output-dir data
+```
+
+```powershell
+# PowerShell
+$env:PYTHONPATH="src"; python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --output-dir data
+```
+
+```cmd
+:: CMD
+set PYTHONPATH=src && python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --output-dir data
 ```
 
 The included [`seeds/sitemaps.txt`](seeds/sitemaps.txt) is an example list.
@@ -45,11 +104,22 @@ The included [`seeds/sitemaps.txt`](seeds/sitemaps.txt) is an example list.
 ### Sitemap discovery with HTML link expansion
 
 ```bash
+# Bash / Git Bash
 PYTHONPATH=src python -m pipeline.run \
   --sitemap src/pipeline/seeds/sitemaps.txt \
   --follow-links \
   --link-depth 2 \
-  --output-dir data/markdown
+  --output-dir data
+```
+
+```powershell
+# PowerShell
+$env:PYTHONPATH="src"; python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --follow-links --link-depth 2 --output-dir data
+```
+
+```cmd
+:: CMD
+set PYTHONPATH=src && python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt --follow-links --link-depth 2 --output-dir data
 ```
 
 `--link-depth` counts HTML hops from a URL obtained directly from a sitemap:
@@ -105,7 +175,7 @@ storage.
 
 ## Output layout
 
-With `--output-dir data/markdown`, output files are placed beside that directory:
+With `--output-dir data`, output files are placed under that directory:
 
 ```text
 data/
@@ -135,12 +205,12 @@ checkpoint only when a fresh crawl is intended.
 ## Command-line options
 
 ```text
---output-dir PATH    Directory for accepted Markdown (default: data/markdown)
+--output-dir PATH    Root output directory (default: data)
 --categories PATH    Wikipedia category seed JSON
 --sitemap PATH       Sitemap seed list; also available as --sitemap-file
 --follow-links       Enable bounded, same-host HTML link expansion
 --link-depth N       Maximum HTML link hops from sitemap URLs (default: 2)
---log-file PATH      Persistent operation log location
+--log-file PATH      Persistent operation log location (default: OUTPUT_DIR/crawl.log)
 ```
 
 ## Notes

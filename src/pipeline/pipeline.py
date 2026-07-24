@@ -51,8 +51,8 @@ class Pipeline:
         self._http = http
         self._extractor = extractor
         self._quality = quality
-        self._output_dir = output_dir
-        root = output_dir.parent
+        self._output_dir = output_dir / "markdown"
+        root = output_dir
         self._raw_html_dir = raw_html_dir or root / "raw_html"
         self._index_path = index_path or root / "index.jsonl"
         self._errors_path = errors_path or root / "errors.jsonl"
