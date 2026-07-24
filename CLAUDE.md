@@ -20,7 +20,7 @@ All docs in **English**. See [docs/](docs/).
 | Document | Version | Content |
 |----------|---------|---------|
 | [schema-design.md](docs/schema-design.md) | v1.2 | Complete KG schema: 3 node types, 7 relationships, 12 enum sets, Cypher queries, multilingual strategy |
-| [data-pipeline-design.md](docs/data-pipeline-design.md) | v1.0 | Data acquisition pipeline: DI architecture, 4 abstract interfaces, composition root pattern |
+| [data-pipeline-design.md](docs/data-pipeline-design.md) | v1.1 | Implemented data acquisition pipeline: sitemap/link discovery, filters, checkpoints, and CLI |
 
 ## Architecture Decisions
 
@@ -42,7 +42,7 @@ d:\FatBB\
 │   ├── schema-design.md                # KG schema (v1.2)
 │   └── data-pipeline-design.md         # Pipeline design (v1.0)
 ├── src/
-│   └── pipeline/                       # (planned) Data pipeline implementation
+│   └── pipeline/                       # Implemented data pipeline
 │       ├── interfaces.py
 │       ├── model.py
 │       ├── pipeline.py
@@ -51,7 +51,7 @@ d:\FatBB\
 │       ├── extractor/
 │       ├── quality/
 │       └── run.py
-└── data/                               # (planned) Crawled data storage
+└── data/                               # Active crawl output and restart state
     ├── raw_html/
     ├── markdown/
     ├── index.jsonl
@@ -75,15 +75,30 @@ d:\FatBB\
 
 ## Current Phase
 
-**Phase 1: Data Pipeline Implementation** ← we are here
+**Phase 1: Data Collection and Corpus Validation** ← we are here
 
 - [x] KG schema design
 - [x] Pipeline architecture design
-- [ ] Implement abstract interfaces
-- [ ] Implement Wikipedia discovery + crawl
-- [ ] Implement recipe site discovery + crawl
-- [ ] Implement quality filters + dedup
-- [ ] Run pipeline → collect 2500–3500 clean Markdown files
+- [x] Implement abstract interfaces and data models
+- [x] Implement Wikipedia, sitemap, and optional bounded HTML-link discovery
+- [x] Implement HTTP rate limiting, extraction fallback, quality filters, and SimHash dedup
+- [x] Implement raw HTML/index/error output plus restart-safe checkpoints
+- [~] Run pipeline → collect and validate 2500–3500 clean Markdown files
+
+## Pipeline Operational Status
+
+- Sitemap crawls use `src/pipeline/seeds/sitemaps.txt`; each line is an entry sitemap URL.
+- `--follow-links --link-depth N` enables same-host HTML link expansion. Directory pages are traversal-only; content filters decide final corpus eligibility.
+- Checkpoints persist completed URLs, sitemap branches, pending link URLs, depths, and depth-deferred URLs. A deferred URL runs only after the configured link depth is raised sufficiently.
+- Checkpoints are bound to the discovery composition. Changing link-following mode with the same output directory is deliberately rejected.
+- The active crawl has produced more than 2,400 accepted Markdown documents at the last inspection; final count and quality review remain pending.
+
+## Known Follow-up Work
+
+1. Review the completed crawl for source, language, and content-quality balance before labeling.
+2. Continue validating sitemap children, not only sitemap roots, when adding sources; anti-bot controls have blocked otherwise valid-looking sitemap seeds.
+3. Use a fresh output directory for a full link-following crawl when migrating from checkpoints created before discovery-state persistence.
+4. Expand sources if the final corpus misses multilingual coverage or the target document count.
 
 **Phase 2: Model Fine-Tuning** (not started)
 

@@ -1,6 +1,6 @@
 # Data Acquisition Pipeline Design
 
-> Version: v1.0
+> Version: v1.1
 > Date: 2026-07-24
 > Scope: Raw data collection — crawl HTML, extract clean Markdown, deduplicate, store.
 > Architecture: Interface-driven with dependency inversion.
@@ -32,10 +32,19 @@ UrlDiscovery.discover()
         │
         ▼  url (one at a time, async generator)
         │
+completed URL? ── yes ──► Skip page fetch
+        │ no
+        ▼
 HttpClient.fetch(url)
         │
         ▼  HttpResponse (html, status, url, headers)
         │
+UrlDiscovery.observe_page()  # optional HTML-link discovery hook
+        │
+        ▼
+UrlDiscovery.should_save() ── no ──► Keep links, skip corpus storage
+        │ yes
+        ▼
 ContentExtractor.extract(html, url)
         │
         ▼  str | None  (Markdown or extraction failure)
@@ -47,7 +56,9 @@ QualityDedup.check(content, metadata)
 Save to disk
 ```
 
-Four stages. No branching for source type. No if-else for sync/async. Pipeline code is pure orchestration.
+The pipeline is source-agnostic: the same orchestration supports category, sitemap,
+and link-following discovery. Its concrete behavior also includes raw HTML persistence,
+restart checkpoints, and per-URL completion tracking.
 
 ---
 
@@ -63,13 +74,43 @@ class UrlDiscovery(ABC):
     async def discover(self) -> AsyncIterator[str]:
         """Yield URLs one at a time."""
         ...
+
+    def observe_page(self, url: str, html: str, headers: dict[str, str]) -> None:
+        """Optional hook for discoveries that learn from fetched HTML."""
+
+    def should_save(self, url: str) -> bool:
+        """Whether the fetched URL may become corpus content."""
+        return True
+
+    def checkpoint_state(self) -> dict[str, Any]: ...
+    def restore_state(self, state: dict[str, Any]) -> None: ...
+    def checkpoint_type(self) -> str: ...
 ```
 
 | Concrete Implementation | Source |
 |-------------------------|--------|
 | `WikipediaCategoryDiscovery` | Wikipedia API `categorymembers` with pagination |
 | `SitemapDiscovery` | Parse `/sitemap.xml`, yield `<loc>` entries |
+| `LinkFollowingDiscovery` | Decorate another discovery with bounded same-host HTML links |
 | `SeedListDiscovery` | Read local `.txt` or `.json` file |
+
+#### Implemented sitemap and HTML traversal
+
+`SitemapDiscovery` recursively parses `sitemapindex` documents until it reaches
+`urlset` documents. It stores `pending`, `completed`, `yielded`, and the currently
+active sitemap in its checkpoint state. On restart, completed sitemap branches are
+skipped, while an active sitemap is reparsed to avoid losing URLs after an interruption.
+
+For sitemap runs, child sitemap names containing `author`, `category`, `image`,
+`page`, `tag`, or `video` are excluded. URL candidates reject static assets. With
+`--follow-links`, category/tag/author/search *pages* are still fetched as navigation
+pages: their links are expanded but they are not saved as Markdown.
+
+`LinkFollowingDiscovery` performs breadth-first HTML expansion. It normalizes URLs,
+requires HTTP(S) and the same host, rejects static assets, tracks the shallowest known
+depth, and queues only links within `--link-depth`. URLs beyond that depth are logged
+and stored in `deferred_by_depth`; they become eligible only when a later run raises
+the configured depth.
 
 ### 3.2 `HttpClient`
 
@@ -271,11 +312,32 @@ class Pipeline:
         filepath.write_text(markdown, encoding='utf-8')
 ```
 
+### 4.1 Current implementation details
+
+The executable implementation extends the illustrative flow above with the following
+restart-safe behavior:
+
+1. Create the output and raw-HTML directories, then restore `checkpoint.json` and
+   accepted URLs from `index.jsonl`.
+2. Skip a completed page URL before requesting it.
+3. After a successful request, save raw HTML and call `discovery.observe_page()` before
+   extraction. This lets directory pages contribute outbound links without becoming
+   corpus documents.
+4. Call `discovery.should_save()`; navigation pages are marked complete and skipped
+   before Markdown extraction.
+5. Save accepted Markdown, append source metadata to `index.jsonl`, and atomically
+   update the checkpoint after every completed URL.
+
+The checkpoint includes page completion, quality/dedup state, and discovery state. It
+also records `discovery_type`; a run with a different discovery composition (for
+example, changing `--follow-links`) fails before crawling rather than overwriting an
+incompatible link queue or deferred URLs.
+
 ---
 
 ## 5. Composition Root
 
-`run.py` is the **only** file that imports concrete classes. Everything else imports only interfaces.
+`run.py` is the **only** file that imports concrete classes. Everything else imports only interfaces. The following snippet illustrates the dependency-injection shape; the current CLI wiring and sitemap options are specified immediately after it.
 
 ```python
 # run.py — the single assembly point
@@ -347,6 +409,31 @@ stats = asyncio.run(pipeline.run())
 print(stats)
 ```
 
+### 5.1 Current CLI wiring
+
+```bash
+# Wikipedia category discovery (default)
+PYTHONPATH=src python -m pipeline.run --categories src/pipeline/seeds/wiki_categories.json
+
+# Recursive sitemap discovery
+PYTHONPATH=src python -m pipeline.run --sitemap src/pipeline/seeds/sitemaps.txt
+
+# Sitemap discovery plus bounded same-host HTML expansion
+PYTHONPATH=src python -m pipeline.run \
+  --sitemap src/pipeline/seeds/sitemaps.txt \
+  --follow-links \
+  --link-depth 2
+```
+
+The current composition root uses `AiohttpClient`, wrapped by `RateLimitedClient`, with
+`0.2` seconds between Wikipedia requests and `2.0` seconds for other hosts. It wires a
+`CompositeExtractor` (`TrafilaturaExtractor` then `Html2TextExtractor`) and a quality
+chain of minimum-length, language, food-relevance, boilerplate, and SimHash checks.
+
+When `--sitemap` is supplied, it overrides category discovery. `--follow-links` wraps
+the sitemap discovery with `LinkFollowingDiscovery`; without it, navigation URLs from
+sitemaps are excluded before fetching.
+
 ---
 
 ## 6. Sync/Async Swap
@@ -377,6 +464,7 @@ src/pipeline/
 ├── discovery/
 │   ├── wiki.py                  # WikipediaCategoryDiscovery
 │   ├── sitemap.py               # SitemapDiscovery
+│   ├── link_following.py        # LinkFollowingDiscovery + URL rules
 │   └── seed_list.py             # SeedListDiscovery
 │
 ├── http/
@@ -400,9 +488,11 @@ src/pipeline/
 │
 ├── seeds/
 │   ├── wiki_categories.json     # Seed categories for Wikipedia discovery
-│   └── recipe_urls.txt          # Manual seed list for recipe sites
+│   ├── recipe_urls.txt          # Manual seed list for recipe sites
+│   └── sitemaps.txt             # Sitemap entry URLs, one per line
 │
-└── run.py                       # Composition root — wires everything, kicks off Pipeline.run()
+├── README.md                     # Usage, traversal, checkpoint, and output guide
+└── run.py                        # Composition root and CLI
 ```
 
 ---
@@ -421,12 +511,12 @@ src/pipeline/
 
 | Site | Language | Discovery | Est. Pages |
 |------|----------|-----------|------------|
-| 下厨房 (xiachufang.com) | zh | `SitemapDiscovery` | ~800 |
-| 美食天下 (meishichina.com) | zh | `SitemapDiscovery` | ~500 |
-| Allrecipes.com | en | `SitemapDiscovery` | ~400 |
-| Serious Eats | en | `SitemapDiscovery` | ~200 |
-| Just One Cookbook | en/ja | `SitemapDiscovery` | ~200 |
-| Cookpad (cookpad.com) | ja | `SitemapDiscovery` | ~200 |
+| RecipeTin Eats | en | `SitemapDiscovery` | Sitemap index + post sitemap URLs |
+| Well Plated | en | `SitemapDiscovery` | Sitemap index + post sitemap URLs |
+
+Current sitemap entries live in `src/pipeline/seeds/sitemaps.txt`. They are verified
+with the crawler user agent at seed-update time; availability can still change because
+individual sites may block child sitemap requests.
 
 ### 8.3 Edge Content (~10%)
 
@@ -475,24 +565,18 @@ Normalize → SimHash 64-bit → Hamming distance ≤ 3 → Keep longest per clu
 ## 10. Storage Layout
 
 ```
-d:\FatBB\data\
-├── raw_html/                        # Original HTML (reprocessable)
-│   ├── wiki_en/<pageid>.html
-│   ├── wiki_zh/<pageid>.html
-│   └── <source>/<slug>.html
-│
-├── markdown/                        # Cleaned Markdown (deliverable)
-│   ├── wiki_en/<pageid>.md
-│   ├── wiki_zh/<pageid>.md
-│   └── <source>/<slug>.md
-│
-├── index.jsonl                      # One line per page: metadata + quality info
-├── errors.jsonl                     # Failed pages with error details
-├── dedup_report.json                # Duplicate groups and which file was kept
-│
-└── logs/
-    └── crawl_<timestamp>.log
+data/
+├── markdown/                        # Accepted Markdown, URL-derived stable filenames
+├── raw_html/                        # Original HTML, retained before extraction/filtering
+├── index.jsonl                      # One accepted document per line with source metadata
+├── errors.jsonl                     # Fetch, extraction, and quality errors
+├── checkpoint.json                  # Page, discovery, and dedup restart state
+└── crawl.log                         # Console-equivalent operation log by default
 ```
+
+`checkpoint.json` is atomically replaced after a completed URL. It records completed
+page URLs, quality state, sitemap branch state, HTML pending queues, URL depths,
+depth-deferred URLs, and the discovery implementation type.
 
 ---
 

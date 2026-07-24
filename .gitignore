@@ -12,10 +12,7 @@ venv/
 env/
 
 # Data (large files)
-data/raw_html/
-data/markdown/
-data/*.jsonl
-data/*.json
+data/
 
 # Models & checkpoints
 models/

@@ -1,0 +1,5 @@
+aiohttp>=3.9
+requests>=2.31
+trafilatura>=1.12
+html2text>=2024.2.26
+langdetect>=1.0.9

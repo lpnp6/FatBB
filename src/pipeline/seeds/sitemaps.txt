@@ -1,0 +1,5 @@
+# Public recipe-site sitemap entry points. One URL per line.
+# These were verified, including a child sitemap, with the FatBB crawler
+# user agent on 2026-07-24.
+https://www.recipetineats.com/sitemap_index.xml
+https://www.wellplated.com/sitemap_index.xml
