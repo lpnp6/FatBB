@@ -40,16 +40,19 @@ d:\FatBB\
 ├── AGENT.md                            # Progress tracker & task definitions
 ├── docs/
 │   ├── schema-design.md                # KG schema (v1.2)
-│   └── data-pipeline-design.md         # Pipeline design (v1.0)
+│   └── data-pipeline-design.md         # Pipeline design (v1.1)
 ├── src/
 │   └── pipeline/                       # Implemented data pipeline
 │       ├── interfaces.py
 │       ├── model.py
 │       ├── pipeline.py
 │       ├── discovery/
+│       │   └── link_following.py
 │       ├── http/
 │       ├── extractor/
 │       ├── quality/
+│       ├── seeds/
+│       ├── README.md
 │       └── run.py
 └── data/                               # Active crawl output and restart state
     ├── raw_html/
