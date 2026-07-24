@@ -86,7 +86,7 @@ d:\FatBB\
 - [x] Implement Wikipedia, sitemap, and optional bounded HTML-link discovery
 - [x] Implement HTTP rate limiting, extraction fallback, quality filters, and SimHash dedup
 - [x] Implement raw HTML/index/error output plus restart-safe checkpoints
-- [~] Run pipeline → collect and validate 2500–3500 clean Markdown files
+- [x] Run pipeline → collected **5,303** clean Markdown files (exceeded 2,500–3,500 target)
 
 ## Pipeline Operational Status
 
@@ -94,14 +94,17 @@ d:\FatBB\
 - `--follow-links --link-depth N` enables same-host HTML link expansion. Directory pages are traversal-only; content filters decide final corpus eligibility.
 - Checkpoints persist completed URLs, sitemap branches, pending link URLs, depths, and depth-deferred URLs. A deferred URL runs only after the configured link depth is raised sufficiently.
 - Checkpoints are bound to the discovery composition. Changing link-following mode with the same output directory is deliberately rejected.
-- The active crawl has produced more than 2,400 accepted Markdown documents at the last inspection; final count and quality review remain pending.
+- **Corpus complete:** 5,303 accepted Markdown documents (58 MB) from 2 recipe sites (Well Plated ~3,150, RecipeTin Eats ~2,180). No extraction failures. 16 permanent HTTP errors (403/404/410).
+- **Deferred URLs are comment-pagination noise:** URLs beyond `--link-depth` are almost exclusively `/comment-page/N/` variants. These share the same recipe body as the canonical article — SimHash correctly flags them as near-duplicates. Raising depth recovers nothing useful; adding fresh sitemap seeds is the way to grow coverage.
+- Wikipedia category discovery has not been exercised in the final crawl run; the corpus is purely English-language recipe content. Multilingual coverage from zh/ja Wikipedia is pending.
 
 ## Known Follow-up Work
 
-1. Review the completed crawl for source, language, and content-quality balance before labeling.
-2. Continue validating sitemap children, not only sitemap roots, when adding sources; anti-bot controls have blocked otherwise valid-looking sitemap seeds.
-3. Use a fresh output directory for a full link-following crawl when migrating from checkpoints created before discovery-state persistence.
-4. Expand sources if the final corpus misses multilingual coverage or the target document count.
+1. Review the completed crawl for source, language, and content-quality balance before labeling. The count target is exceeded, but the corpus is 100% English from 2 domains — multilingual diversity is missing.
+2. Run Wikipedia category discovery (`--categories`) to add zh/ja food article coverage and balance the source mix.
+3. Continue validating sitemap children, not only sitemap roots, when adding sources; anti-bot controls have blocked otherwise valid-looking sitemap seeds.
+4. Use a fresh output directory for a full link-following crawl when migrating from checkpoints created before discovery-state persistence.
+5. Add more recipe-site sitemap seeds (Simply Recipes, Spend With Pennies, Gimme Some Oven, etc.) to broaden domain coverage beyond the current 2 sites.
 
 **Phase 2: Model Fine-Tuning** (not started)
 

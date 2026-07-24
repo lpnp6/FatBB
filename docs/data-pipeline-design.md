@@ -112,6 +112,13 @@ depth, and queues only links within `--link-depth`. URLs beyond that depth are l
 and stored in `deferred_by_depth`; they become eligible only when a later run raises
 the configured depth.
 
+> **Practical note on depth:** deferred URLs are predominantly comment-pagination pages
+> (`/comment-page/N/`). These pages share the same recipe body as the canonical article
+> URL — only the user comment section differs. SimHash correctly identifies them as
+> near-duplicates after stripping URLs and dates, so raising `--link-depth` primarily
+> recovers pages that will be filtered. To meaningfully grow the corpus, add new
+> sitemap sources rather than drilling deeper into an already-exhausted domain.
+
 ### 3.2 `HttpClient`
 
 ```python
@@ -499,30 +506,33 @@ src/pipeline/
 
 ## 8. Data Sources
 
-### 8.1 Wikipedia (~40%)
+### 8.1 Wikipedia (~0% — not yet exercised in final crawl)
 
-| Source | Language | Discovery | Est. Pages |
-|--------|----------|-----------|------------|
-| `en.wikipedia.org` — food categories | en | `WikipediaCategoryDiscovery` | ~1200 |
-| `zh.wikipedia.org` — 饮食分类 | zh | `WikipediaCategoryDiscovery` | ~800 |
-| `ja.wikipedia.org` — 食文化カテゴリ | ja | `WikipediaCategoryDiscovery` | ~300 |
+The Wikipedia category discovery path is implemented but has not been run in the final
+crawl. Adding zh/ja Wikipedia food articles is the primary lever for multilingual coverage.
 
-### 8.2 Recipe Sites (~50%)
+| Source | Language | Discovery | Status |
+|--------|----------|-----------|--------|
+| `en.wikipedia.org` — food categories | en | `WikipediaCategoryDiscovery` | Pending |
+| `zh.wikipedia.org` — 饮食分类 | zh | `WikipediaCategoryDiscovery` | Pending |
+| `ja.wikipedia.org` — 食文化カテゴリ | ja | `WikipediaCategoryDiscovery` | Pending |
 
-| Site | Language | Discovery | Est. Pages |
-|------|----------|-----------|------------|
-| RecipeTin Eats | en | `SitemapDiscovery` | Sitemap index + post sitemap URLs |
-| Well Plated | en | `SitemapDiscovery` | Sitemap index + post sitemap URLs |
+### 8.2 Recipe Sites (~100% of current corpus)
 
-Current sitemap entries live in `src/pipeline/seeds/sitemaps.txt`. They are verified
-with the crawler user agent at seed-update time; availability can still change because
-individual sites may block child sitemap requests.
+| Site | Language | Discovery | Actual Pages |
+|------|----------|-----------|--------------|
+| Well Plated | en | `SitemapDiscovery` | ~3,150 |
+| RecipeTin Eats | en | `SitemapDiscovery` | ~2,180 |
 
-### 8.3 Edge Content (~10%)
+Total from recipe sites: **~5,330**. Current sitemap entries live in
+`src/pipeline/seeds/sitemaps.txt`. Deepening `--link-depth` recovers only
+comment-pagination duplicates; new sitemap seeds are needed to broaden domain coverage.
 
-- `SeedListDiscovery` from manually curated food blog URLs
-- Diet-specific sites for dietary enum coverage
-- Multi-version dish pages for VARIANT_OF coverage
+### 8.3 Edge Content (~0%)
+
+- `SeedListDiscovery` from manually curated food blog URLs — not yet exercised
+- Diet-specific sites for dietary enum coverage — not yet included
+- Multi-version dish pages for VARIANT_OF coverage — not yet included
 
 ---
 
@@ -670,14 +680,22 @@ depth-deferred URLs, and the discovery implementation type.
 
 ---
 
-## 11. Estimated Volumes
+## 11. Volumes
 
-| Stage | Count |
-|-------|-------|
-| URLs discovered | ~4000–6000 |
-| Successfully crawled | ~3500–5000 |
-| After quality filters | ~3000–4000 |
-| After dedup (unique) | **~2500–3500 Markdown files** |
+| Stage | Estimated | Actual (sitemap crawl, 2026-07-24) |
+|-------|-----------|-------------------------------------|
+| URLs discovered | ~4,000–6,000 | 3,778 |
+| Successfully crawled | ~3,500–5,000 | 3,720 (after 42 resume skips + 16 errors) |
+| After quality filters | ~3,000–4,000 | 2,637 |
+| After dedup (unique) | **~2,500–3,500** | **1,599** (this run) / **5,303** (cumulative across runs) |
+
+The sitemap crawl across 2 domains produced 1,599 accepted documents in a single run.
+The cumulative `index.jsonl` holds 5,303 entries, exceeding the original 2,500–3,500
+target. 1,038 near-duplicates (~39% of non-navigation fetched pages) were correctly
+identified by SimHash — predominantly comment-pagination pages from RecipeTin Eats.
+
+**Key gap:** the corpus is 100% English from 2 recipe-site domains. Multilingual
+Wikipedia coverage (zh/ja) and broader domain diversity are the next priorities.
 
 ---
 

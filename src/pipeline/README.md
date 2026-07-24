@@ -160,6 +160,11 @@ URLs beyond `--link-depth` are not discarded. They are logged and stored as defe
 work in the checkpoint. A later run processes them only after `--link-depth` is raised
 to at least their recorded depth.
 
+> **Note:** deferred URLs are typically comment-pagination pages (`/comment-page/N/`)
+> whose recipe body is identical to the canonical article. SimHash correctly detects
+> them as near-duplicates, so raising `--link-depth` rarely adds unique content. To
+> grow the corpus, add fresh sitemap entries instead.
+
 ## Content acceptance
 
 For each fetched page, the pipeline:
