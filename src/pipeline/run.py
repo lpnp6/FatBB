@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .discovery.link_following import (
     LinkFollowingDiscovery,
@@ -46,6 +47,36 @@ def load_sitemap_urls(path: Path) -> list[str]:
     ]
 
 
+async def _resolve_robots_delays(sitemap_urls: list[str], http) -> dict[str, float]:
+    """Fetch robots.txt for every unique host in *sitemap_urls* and extract Crawl-delay.
+
+    Hosts whose robots.txt is unreachable, returns a non-200 status, or omits
+    ``Crawl-delay`` fall back to the ``"default"`` entry (2.0 s).
+    """
+    hosts: set[str] = set()
+    for url in sitemap_urls:
+        host = urlparse(url).hostname
+        if host:
+            hosts.add(host)
+    delays: dict[str, float] = {"default": 2.0}
+    for host in sorted(hosts):
+        try:
+            resp = await http.fetch(f"https://{host}/robots.txt")
+            if resp.status == 200:
+                for line in resp.html.splitlines():
+                    line_lower = line.strip().lower()
+                    if line_lower.startswith("crawl-delay:"):
+                        try:
+                            delays[host] = float(line_lower.split(":", 1)[1].strip())
+                            logger.info("robots.txt Crawl-delay for %s: %.1f s", host, delays[host])
+                        except ValueError:
+                            pass
+                        break
+        except Exception:
+            logger.debug("Could not fetch robots.txt for %s, using default", host)
+    return delays
+
+
 async def main(
     output_dir: Path,
     categories_path: Path,
@@ -55,18 +86,22 @@ async def main(
     link_depth: int = 2,
 ) -> None:
     inner_http = AiohttpClient(user_agent="FatBB-Research/1.0 (educational corpus crawler)")
-    http = RateLimitedClient(
-        inner_http,
-        RatePolicy(
-            per_domain_delay={"wikipedia.org": 0.2, "default": 2.0},
-            max_concurrency_per_domain={"wikipedia.org": 1, "default": 1},
-            max_retries=3,
-        ),
-    )
+
     if sitemap_file:
         sitemap_urls = load_sitemap_urls(sitemap_file)
         if not sitemap_urls:
             raise ValueError(f"No sitemap URLs found in {sitemap_file}")
+        # Respect each site's robots.txt Crawl-delay automatically — fetch
+        # robots.txt for every unique host before building the rate limiter.
+        domain_delays = await _resolve_robots_delays(sitemap_urls, inner_http)
+        http = RateLimitedClient(
+            inner_http,
+            RatePolicy(
+                per_domain_delay=domain_delays,
+                max_concurrency_per_domain={"default": 1},
+                max_retries=3,
+            ),
+        )
         include_url = is_crawlable_url if follow_links else lambda url: (
             is_crawlable_url(url) and not is_navigation_url(url)
         )
@@ -81,6 +116,14 @@ async def main(
             discovery = LinkFollowingDiscovery(discovery, max_depth=link_depth)
         logger.info("Discovering pages from %d sitemap(s) in %s", len(sitemap_urls), sitemap_file)
     else:
+        http = RateLimitedClient(
+            inner_http,
+            RatePolicy(
+                per_domain_delay={"wikipedia.org": 0.2, "default": 2.0},
+                max_concurrency_per_domain={"wikipedia.org": 1, "default": 1},
+                max_retries=3,
+            ),
+        )
         categories = json.loads(categories_path.read_text(encoding="utf-8"))
         discovery = WikipediaCategoryDiscovery(
             categories=categories, languages=tuple(categories), http=http,

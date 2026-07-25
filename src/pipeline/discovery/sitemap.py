@@ -94,4 +94,9 @@ class SitemapDiscovery(UrlDiscovery):
             # A checkpoint can be written while this sitemap generator is paused
             # at a yielded URL. Reparse it after restart rather than lose its tail.
             self._pending.append(active)
+        # Seed sitemap URLs added since the last checkpoint must be injected
+        # back into the worklist so new sources are not silently ignored.
+        for url in self._sitemap_urls:
+            if url not in self._completed and url not in self._pending:
+                self._pending.append(url)
         self._active_sitemap = None

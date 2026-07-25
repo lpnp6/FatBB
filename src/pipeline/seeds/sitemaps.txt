@@ -1,5 +1,10 @@
 # Public recipe-site sitemap entry points. One URL per line.
-# These were verified, including a child sitemap, with the FatBB crawler
-# user agent on 2026-07-24.
+# Each site's crawl delay is read automatically from its robots.txt.
+#
+# English
 https://www.recipetineats.com/sitemap_index.xml
 https://www.wellplated.com/sitemap_index.xml
+#
+# 中文
+#https://www.xiachufang.com/sitemap.xml
+#https://www.douguo.com/sitemap.xml
