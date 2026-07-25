@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from collections.abc import AsyncIterator
 from html.parser import HTMLParser
@@ -21,6 +22,27 @@ _STATIC_SUFFIXES = frozenset({
     ".jpg", ".js", ".m4a", ".mov", ".mp3", ".mp4", ".pdf", ".png", ".rar", ".svg",
     ".tar", ".webm", ".webp", ".woff", ".woff2", ".xls", ".xlsx", ".zip",
 })
+
+# Pagination tokens that merely advance a series index rather than creating a
+# genuinely deeper page.  Replacing them with a placeholder lets us detect
+# sibling links (page/7 → page/8, comment-page-3 → comment-page-4) so their
+# crawl depth stays flat instead of inflating with every sequential step.
+_PAGINATION_RE = re.compile(r"/page/\d+(?=/|$)", re.IGNORECASE)
+
+
+def _is_sibling_link(source_url: str, target_url: str) -> bool:
+    """Return True when *target_url* is a pagination sibling of *source_url*.
+
+    Two URLs whose only difference is a ``/page/N`` token live at the same
+    logical crawl depth — without this check every pagination step inflates
+    the hop count.  ``comment-page-N`` is deliberately excluded so comment
+    chains still count against the depth budget.
+    """
+    if source_url == target_url:
+        return True
+    source_norm = _PAGINATION_RE.sub("/__P__/", source_url)
+    target_norm = _PAGINATION_RE.sub("/__P__/", target_url)
+    return source_norm == target_norm
 
 
 class _AnchorParser(HTMLParser):
@@ -111,7 +133,8 @@ class LinkFollowingDiscovery(UrlDiscovery):
                 and urlsplit(candidate).netloc == source_host
                 and is_crawlable_url(candidate)
             ):
-                self._schedule(candidate, depth + 1)
+                step_depth = depth if _is_sibling_link(normalized, candidate) else depth + 1
+                self._schedule(candidate, step_depth)
 
     def should_save(self, url: str) -> bool:
         return self._inner.should_save(url) and not is_navigation_url(url)
