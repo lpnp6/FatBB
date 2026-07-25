@@ -25,6 +25,7 @@ class HttpResponse:
     url: str
     html: str
     headers: dict[str, str]
+    raw: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)

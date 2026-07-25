@@ -78,40 +78,46 @@ d:\FatBB\
 
 ## Current Phase
 
-**Phase 1: Data Collection and Corpus Validation** ← we are here
+**Phase 1: Data Collection** ← complete → **Phase 2: Model Fine-Tuning** ← we are here
 
 - [x] KG schema design
 - [x] Pipeline architecture design
 - [x] Implement abstract interfaces and data models
-- [x] Implement Wikipedia, sitemap, and optional bounded HTML-link discovery
+- [x] Implement sitemap and optional bounded HTML-link discovery
 - [x] Implement HTTP rate limiting, extraction fallback, quality filters, and SimHash dedup
 - [x] Implement raw HTML/index/error output plus restart-safe checkpoints
-- [x] Run pipeline → collected **5,303** clean Markdown files (exceeded 2,500–3,500 target)
+- [x] Run pipeline → collected **5,564** clean Markdown files from 2 English recipe sites
+- [ ] Bootstrap labeling (Claude API, 500–1000 seed)
+- [ ] QLoRA fine-tune Qwen2.5-3B-Instruct on RTX 4060
+- [ ] Auto-label remaining corpus with v1 model
+- [ ] Train v2 on full labeled set
 
 ## Pipeline Operational Status
 
 - Sitemap crawls use `src/pipeline/seeds/sitemaps.txt`; each line is an entry sitemap URL.
-- `--follow-links --link-depth N` enables same-host HTML link expansion. Directory pages are traversal-only; content filters decide final corpus eligibility.
-- Checkpoints persist completed URLs, sitemap branches, pending link URLs, depths, and depth-deferred URLs. A deferred URL runs only after the configured link depth is raised sufficiently.
+- `--follow-links --link-depth N` enables same-host HTML link expansion. Directory pages are traversal-only.
+- **robots.txt auto-detection:** `_resolve_robots_delays()` reads each host's `Crawl-delay` on startup via un-rate-limited HTTP; no manual configuration needed.
+- **Sitemap gzip support:** `.xml.gz` child sitemaps with `Content-Type: application/octet-stream` are auto-decompressed via gzip magic-byte detection.
+- **Pagination depth flattening:** `/page/N/` links keep the same crawl depth to prevent false deferral; `comment-page-N` chains still count against depth budget.
+- **Seed re-injection:** new sitemap URLs added to `sitemaps.txt` are merged into the pending worklist on checkpoint restore.
 - Checkpoints are bound to the discovery composition. Changing link-following mode with the same output directory is deliberately rejected.
-- **Corpus complete:** 5,303 accepted Markdown documents (58 MB) from 2 recipe sites (Well Plated ~3,150, RecipeTin Eats ~2,180). No extraction failures. 16 permanent HTTP errors (403/404/410).
-- **Deferred URLs are comment-pagination noise:** URLs beyond `--link-depth` are almost exclusively `/comment-page/N/` variants. These share the same recipe body as the canonical article — SimHash correctly flags them as near-duplicates. Raising depth recovers nothing useful; adding fresh sitemap seeds is the way to grow coverage.
-- Wikipedia category discovery has not been exercised in the final crawl run; the corpus is purely English-language recipe content. Multilingual coverage from zh/ja Wikipedia is pending.
+- **Corpus complete:** 5,564 accepted Markdown documents from 2 English recipe sites (Well Plated ~3,380, RecipeTin Eats ~2,180 + 1 redirect alias). No extraction failures.
+
+### Chinese expansion attempted — blocked
+
+| Site | Sitemap | Content Pages | Blocker |
+|------|---------|---------------|---------|
+| 下厨房 xiachufang.com | ✅ 1,565 child sitemaps | ❌ | 302 → CAPTCHA |
+| 豆果美食 douguo.com | ✅ 1,071 child sitemaps | ❌ | 403 Forbidden |
+
+Both serve sitemaps but block content-page access regardless of User-Agent or crawl delay. **Strategy: English-first.** Prove the full pipeline (label → fine-tune → KG import) with the existing English corpus before revisiting multilingual expansion.
 
 ## Known Follow-up Work
 
-1. Review the completed crawl for source, language, and content-quality balance before labeling. The count target is exceeded, but the corpus is 100% English from 2 domains — multilingual diversity is missing.
-2. Run Wikipedia category discovery (`--categories`) to add zh/ja food article coverage and balance the source mix.
-3. Continue validating sitemap children, not only sitemap roots, when adding sources; anti-bot controls have blocked otherwise valid-looking sitemap seeds.
-4. Use a fresh output directory for a full link-following crawl when migrating from checkpoints created before discovery-state persistence.
-5. Add more recipe-site sitemap seeds (Simply Recipes, Spend With Pennies, Gimme Some Oven, etc.) to broaden domain coverage beyond the current 2 sites.
-
-**Phase 2: Model Fine-Tuning** (not started)
-
-- [ ] Bootstrap labeling (Claude API, 500–1000 seed)
-- [ ] QLoRA fine-tune Qwen2.5-3B-Instruct on RTX 4060
-- [ ] Auto-label remaining corpus with v1 model
-- [ ] Train v2 on full 3000–5000 labeled set
+1. **Bootstrap labeling** — design prompt + JSON schema; run Claude API on 500–1000 seed documents.
+2. Add more English recipe-site sitemap seeds (Simply Recipes, Spend With Pennies, Gimme Some Oven) to broaden domain coverage.
+3. Chinese Wikipedia category discovery (`--categories`) remains a viable future path for zh/ja coverage.
+4. Validate sitemap children, not only sitemap roots, when adding sources; anti-bot controls selectively block content pages while allowing sitemap access.
 
 **Phase 3: KG Construction** (not started)
 

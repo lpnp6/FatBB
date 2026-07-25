@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 from xml.etree import ElementTree
@@ -47,8 +48,17 @@ class SitemapDiscovery(UrlDiscovery):
                 # Skip this sitemap after retries and continue with other pending files.
                 self._active_sitemap = None
                 continue
+            # Some sitemaps are stored as raw .xml.gz files (e.g. xiachufang.com)
+            # without a Content-Encoding header.  aiohttp does not decompress
+            # these automatically, so we handle gzip ourselves.
+            body = response.html
+            if response.raw and response.raw[:2] == b"\x1f\x8b":
+                try:
+                    body = gzip.decompress(response.raw).decode("utf-8", errors="replace")
+                except gzip.BadGzipFile:
+                    pass  # fall through to the original html
             try:
-                root = ElementTree.fromstring(response.html)
+                root = ElementTree.fromstring(body)
             except ElementTree.ParseError:
                 # A malformed sitemap must not prevent discovery from the rest of the worklist.
                 self._active_sitemap = None

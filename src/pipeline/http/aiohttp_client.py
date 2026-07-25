@@ -35,12 +35,12 @@ class AiohttpClient(HttpClient):
             )
         try:
             async with self._session.get(url, allow_redirects=True) as response:
-                # Replacement preserves the crawl when a page has invalid text encoding.
+                raw = await response.read()
                 body = await response.text(errors="replace")
                 if response.status >= 400:
                     # Normalize unsuccessful HTTP responses into the pipeline's error type.
                     raise HttpError(str(response.url), f"HTTP {response.status}", status=response.status)
-                return HttpResponse(response.status, str(response.url), body, dict(response.headers))
+                return HttpResponse(response.status, str(response.url), body, dict(response.headers), raw=raw)
         except HttpError:
             raise
         except asyncio.TimeoutError as exc:

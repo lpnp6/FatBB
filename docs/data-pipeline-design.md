@@ -1,9 +1,10 @@
 # Data Acquisition Pipeline Design
 
-> Version: v1.1
-> Date: 2026-07-24
+> Version: v1.2
+> Date: 2026-07-25
 > Scope: Raw data collection — crawl HTML, extract clean Markdown, deduplicate, store.
 > Architecture: Interface-driven with dependency inversion.
+> Status: **Implemented.** English recipe corpus complete (5,564 docs).
 
 ---
 
@@ -432,14 +433,29 @@ PYTHONPATH=src python -m pipeline.run \
   --link-depth 2
 ```
 
-The current composition root uses `AiohttpClient`, wrapped by `RateLimitedClient`, with
-`0.2` seconds between Wikipedia requests and `2.0` seconds for other hosts. It wires a
-`CompositeExtractor` (`TrafilaturaExtractor` then `Html2TextExtractor`) and a quality
-chain of minimum-length, language, food-relevance, boilerplate, and SimHash checks.
+The composition root uses `AiohttpClient`, wrapped by `RateLimitedClient`. Rate-limit
+delays are **no longer hardcoded**: `_resolve_robots_delays()` fetches each host's
+`robots.txt` on startup via the un-rate-limited inner HTTP client and parses
+`Crawl-delay`, building the `per_domain_delay` mapping automatically. Wikipedia
+mode falls back to `{"wikipedia.org": 0.2, "default": 2.0}`.
 
-When `--sitemap` is supplied, it overrides category discovery. `--follow-links` wraps
-the sitemap discovery with `LinkFollowingDiscovery`; without it, navigation URLs from
-sitemaps are excluded before fetching.
+The extraction layer uses `CompositeExtractor` (`TrafilaturaExtractor` →
+`Html2TextExtractor`). The quality chain runs minimum-length, language,
+food-relevance, boilerplate, and SimHash checks.
+
+When `--sitemap` is supplied, it overrides category discovery. `--follow-links`
+wraps the sitemap discovery with `LinkFollowingDiscovery`; without it, navigation
+URLs from sitemaps are excluded before fetching.
+
+### 5.2 Pipeline improvements since v1.1
+
+| Improvement | File | Description |
+|---|---|---|
+| robots.txt auto-detection | `run.py` | `_resolve_robots_delays()` reads each host's `Crawl-delay` before constructing the rate limiter; no manual configuration |
+| Sitemap gzip support | `discovery/sitemap.py` | `.xml.gz` child sitemaps served as `application/octet-stream` are auto-decompressed via gzip magic-byte (`\x1f\x8b`) detection |
+| Pagination depth flattening | `discovery/link_following.py` | `/page/N/` links keep the same crawl depth to prevent false deferral; `comment-page-N` chains still count against the depth budget |
+| Seed re-injection on restore | `discovery/sitemap.py` | new sitemap URLs added to `sitemaps.txt` are merged into pending on checkpoint restore, preventing silent loss |
+| Raw bytes in HttpResponse | `model.py`, `http/aiohttp_client.py` | `HttpResponse.raw` preserves the original response bytes for gzip detection and future binary processing |
 
 ---
 
@@ -506,10 +522,30 @@ src/pipeline/
 
 ## 8. Data Sources
 
-### 8.1 Wikipedia (~0% — not yet exercised in final crawl)
+### 8.1 Recipe Sites (~100% of current corpus)
 
-The Wikipedia category discovery path is implemented but has not been run in the final
-crawl. Adding zh/ja Wikipedia food articles is the primary lever for multilingual coverage.
+| Site | Language | Discovery | Actual Pages |
+|------|----------|-----------|--------------|
+| Well Plated | en | `SitemapDiscovery` | ~3,380 |
+| RecipeTin Eats | en | `SitemapDiscovery` | ~2,180 |
+| RecipeTin Meals (redirect alias) | en | `SitemapDiscovery` | 1 |
+
+Total from recipe sites: **~5,564**. Current sitemap entries live in
+`src/pipeline/seeds/sitemaps.txt`.
+
+### 8.2 Chinese Recipe Sites (attempted — blocked)
+
+| Site | Sitemap | Content Pages | Blocker |
+|------|---------|---------------|---------|
+| 下厨房 xiachufang.com | ✅ 1,565 child sitemaps | ❌ | 302 → CAPTCHA human verification |
+| 豆果美食 douguo.com | ✅ 1,071 child sitemaps | ❌ | 403 Forbidden |
+
+Both serve sitemap indexes and child sitemaps but block all content-page access
+regardless of User-Agent or crawl-delay. Infrastructure support for `.xml.gz`
+sitemaps and robots.txt delay auto-detection was added; the sites are left in
+`sitemaps.txt` commented out for future retry.
+
+### 8.3 Wikipedia (~0% — not yet exercised)
 
 | Source | Language | Discovery | Status |
 |--------|----------|-----------|--------|
@@ -517,22 +553,14 @@ crawl. Adding zh/ja Wikipedia food articles is the primary lever for multilingua
 | `zh.wikipedia.org` — 饮食分类 | zh | `WikipediaCategoryDiscovery` | Pending |
 | `ja.wikipedia.org` — 食文化カテゴリ | ja | `WikipediaCategoryDiscovery` | Pending |
 
-### 8.2 Recipe Sites (~100% of current corpus)
+Wikipedia category discovery is implemented but deprioritized. The English-first
+strategy targets proving the full pipeline (label → fine-tune → KG import) before
+investing in multilingual expansion.
 
-| Site | Language | Discovery | Actual Pages |
-|------|----------|-----------|--------------|
-| Well Plated | en | `SitemapDiscovery` | ~3,150 |
-| RecipeTin Eats | en | `SitemapDiscovery` | ~2,180 |
-
-Total from recipe sites: **~5,330**. Current sitemap entries live in
-`src/pipeline/seeds/sitemaps.txt`. Deepening `--link-depth` recovers only
-comment-pagination duplicates; new sitemap seeds are needed to broaden domain coverage.
-
-### 8.3 Edge Content (~0%)
+### 8.4 Edge Content (~0%)
 
 - `SeedListDiscovery` from manually curated food blog URLs — not yet exercised
-- Diet-specific sites for dietary enum coverage — not yet included
-- Multi-version dish pages for VARIANT_OF coverage — not yet included
+- Additional English recipe-site sitemap seeds (Simply Recipes, Spend With Pennies, etc.)
 
 ---
 
@@ -682,20 +710,21 @@ depth-deferred URLs, and the discovery implementation type.
 
 ## 11. Volumes
 
-| Stage | Estimated | Actual (sitemap crawl, 2026-07-24) |
-|-------|-----------|-------------------------------------|
-| URLs discovered | ~4,000–6,000 | 3,778 |
-| Successfully crawled | ~3,500–5,000 | 3,720 (after 42 resume skips + 16 errors) |
-| After quality filters | ~3,000–4,000 | 2,637 |
-| After dedup (unique) | **~2,500–3,500** | **1,599** (this run) / **5,303** (cumulative across runs) |
+| Stage | Estimated | Actual (final crawl, 2026-07-25) |
+|-------|-----------|-----------------------------------|
+| URLs discovered | ~4,000–6,000 | 8,512 |
+| Successfully crawled | ~3,500–5,000 | 7,554 |
+| After quality filters | ~3,000–4,000 | 5,564 |
+| After dedup (unique) | **~2,500–3,500** | **5,564** |
+| Extraction failures | — | 0 |
+| Permanent HTTP errors | — | 58 |
 
-The sitemap crawl across 2 domains produced 1,599 accepted documents in a single run.
-The cumulative `index.jsonl` holds 5,303 entries, exceeding the original 2,500–3,500
-target. 1,038 near-duplicates (~39% of non-navigation fetched pages) were correctly
-identified by SimHash — predominantly comment-pagination pages from RecipeTin Eats.
+The cumulative `index.jsonl` holds 5,564 entries, exceeding the original 2,500–3,500
+target. 2,027 pages were filtered by quality/navigation checks and ~1,000
+near-duplicates were caught by SimHash — predominantly comment-pagination pages and
+print-friendly variants.
 
-**Key gap:** the corpus is 100% English from 2 recipe-site domains. Multilingual
-Wikipedia coverage (zh/ja) and broader domain diversity are the next priorities.
+**Current limitation:** the corpus is 100% English from 2 recipe-site domains.
 
 ---
 

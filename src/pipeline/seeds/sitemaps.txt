@@ -6,5 +6,3 @@ https://www.recipetineats.com/sitemap_index.xml
 https://www.wellplated.com/sitemap_index.xml
 #
 # 中文
-#https://www.xiachufang.com/sitemap.xml
-#https://www.douguo.com/sitemap.xml
